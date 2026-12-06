@@ -952,7 +952,12 @@ async function readReceipt(dataUrl){
     if(!F.id && F.payer!==QUY) F.payer = me() || F.payer;
     renderFormPicks();
     st.innerHTML = `✅ Đã đọc hóa đơn${p.amount?` · tổng <b class="num">${money(p.amount)}</b>`:''}${p.items.length?` · ${p.items.length} món`:''}. Kiểm tra lại rồi bấm <b>Lưu</b>.`;
-  }catch(e){ st.innerHTML = '⚠️ ' + esc(errMsg(e)) + ' — bạn vẫn có thể nhập tay.'; }
+  }catch(e){
+    const m = errMsg(e);
+    st.innerHTML = /UrlFetchApp|external_request|quyền/i.test(m)
+      ? '⚠️ Chức năng đọc hóa đơn chưa được cấp quyền trên máy chủ. ' + (isAdmin() ? 'Admin mở Apps Script → chạy hàm <b>setup</b> → bấm <b>Cho phép</b>, rồi Triển khai → Phiên bản mới.' : 'Hãy báo Admin.') + ' Ảnh vẫn được đính kèm, bạn nhập tay số tiền nhé.'
+      : '⚠️ ' + esc(m) + ' — bạn vẫn có thể nhập tay.';
+  }
 }
 /** Tách số tiền, món, ngày, cửa hàng từ chữ OCR của hóa đơn */
 function parseReceipt(text){
