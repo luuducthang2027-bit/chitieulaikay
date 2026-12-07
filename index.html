@@ -169,6 +169,7 @@
   input[type=date]{min-height:48px}
   input:focus,textarea:focus,select:focus{outline:0;border-color:var(--pri);box-shadow:0 0 0 3px #ea580c26}
   textarea{min-height:70px;resize:vertical}
+  #fNote{min-height:110px;font-size:14.5px;line-height:1.5}
   label.f{display:block;font-size:12.5px;font-weight:600;color:var(--ink2);margin:14px 0 6px}
   label.f .opt{font-weight:400;color:var(--mute)}
   .req{color:var(--red)}
@@ -946,12 +947,19 @@ async function readReceipt(dataUrl){
     if(!p.amount && !p.items.length && !p.store){ st.innerHTML = '⚠️ Không đọc được chữ trên ảnh. Hãy chụp gần, thẳng, đủ sáng — hoặc nhập tay. Ảnh vẫn được đính kèm.'; return; }
     if(p.amount && !amt()) $('fAmt').value = nf.format(p.amount);
     if(!$('fDesc').value.trim()) $('fDesc').value = p.desc;
-    if(p.note && !$('fNote').value.trim()) $('fNote').value = p.note;
+    // ngày: luôn lấy theo hóa đơn nếu đọc được
     if(p.date) $('fDate').value = p.date;
+    // ghi chú: luôn ghi danh sách mặt hàng theo hóa đơn (giữ lại ghi chú tay nếu có)
+    const head = '🧾 Hóa đơn' + (p.store ? ' ' + p.store : '') + ' — ' + (p.date ? p.date.split('-').reverse().join('/') : 'không rõ ngày');
+    const body = p.items.length ? p.items.slice(0,25).map(i => '• ' + i.name + ' — ' + nf.format(i.price)).join('\n')
+      : p.raw.slice(0,12).map(l => '• ' + l).join('\n');
+    const total = p.amount ? '\nTổng: ' + nf.format(p.amount) + ' ' + (D.settings.currency||'') : '';
+    const old = $('fNote').value.replace(/🧾 Hóa đơn[\s\S]*$/,'').trim();
+    $('fNote').value = (old ? old + '\n\n' : '') + head + '\n' + body + total;
     if(p.category) F.cat = p.category;
     if(!F.id && F.payer!==QUY) F.payer = me() || F.payer;
     renderFormPicks();
-    st.innerHTML = `✅ Đã đọc hóa đơn${p.amount?` · tổng <b class="num">${money(p.amount)}</b>`:''}${p.items.length?` · ${p.items.length} món`:''}. Kiểm tra lại rồi bấm <b>Lưu</b>.`;
+    st.innerHTML = `✅ Đã đọc hóa đơn${p.amount?` · tổng <b class="num">${money(p.amount)}</b>`:''}${p.items.length?` · ${p.items.length} món (đã ghi vào Ghi chú)`:''}${p.date?` · ngày ${p.date.split('-').reverse().join('/')}`:' · không thấy ngày trên hóa đơn, giữ ngày hôm nay'}. Kiểm tra lại rồi bấm <b>Lưu</b>.`;
   }catch(e){
     const m = errMsg(e);
     st.innerHTML = /UrlFetchApp|external_request|quyền/i.test(m)
@@ -997,12 +1005,19 @@ function parseReceipt(text){
   const items = [];
   lines.forEach((l, li) => {
     if((li < 2 && !/[.,]\d{2}\s*$/.test(l) && Math.max(0, ...nums(l)) < 200) || TOT.test(l) || NOTTOT.test(l) || isDateLike(l) || /(tel|phone|merci|thank|nif|adresse|address|caisse|cashier|facture|invoice|receipt|reçu|khách đưa|khach dua|tiền thừa|tien thua|tiền mặt|tien mat)/i.test(l)) return;
-    const m = l.match(/^(.*?[a-zA-ZÀ-ỹ]{2,}.*?)\s+((?:\d+\s*[x×@]\s*)?[\d.,\s]+)\s*(?:HTG|G|USD|\$|đ|vnd)?$/i);
-    if(m && l!==store){ const name = m[1].replace(/^[\d\s.x×-]+/,'').replace(/[*=_#]+/g,'').trim(); const ns = nums(m[2]); if(name.length>=2 && ns.length) items.push({ name, price: ns[ns.length-1] }); }
+    const m = l.replace(/\s*(?:HTG|USD|\$|đ|vnd|G)\s*$/i,'').match(/^(.*?[a-zA-ZÀ-ỹ]{2,}.*?)\s+(\d[\d.,]*)$/i);
+    if(m && l!==store){
+      let name = m[1].replace(/^[\d\s.x×-]+(?=[a-zA-ZÀ-ỹ])/,'').replace(/[*=_#]+/g,'').trim(), qty = '';
+      const q = name.match(/\s+(\d+)\s*[x×@]\s*[\d.,]+$/) || name.match(/\s+[x×]\s*(\d+)$/);
+      if(q){ qty = ' ×' + q[1]; name = name.slice(0, q.index).trim(); }
+      const price = toNum(m[2]);
+      if(name.length>=2 && price>0 && price<1e8) items.push({ name: name + qty, price });
+    }
   });
   const desc = items.length ? items.slice(0,3).map(i => i.name).join(', ') + (items.length>3 ? '…' : '') : (store || 'Hóa đơn mua hàng');
   const note = [store && items.length ? 'Nơi mua: '+store : '', ...items.slice(0,15).map(i => '• '+i.name+' — '+nf.format(i.price))].filter(Boolean).join('\n');
-  return { amount, date, store, items, desc: desc.slice(0,120), note, category: guessCat(text) };
+  const raw = lines.filter(l => /[a-zA-ZÀ-ỹ]{2,}/.test(l) && !isDateLike(l) && l !== store && !/(tel|phone|merci|thank|nif|caisse|cashier)/i.test(l));
+  return { amount, date, store, items, raw, desc: desc.slice(0,120), note, category: guessCat(text) };
 }
 function guessCat(text){
   const t = norm(text);
