@@ -385,7 +385,7 @@
         <button class="btn ghost sm" onclick="shareApp()"><span data-ic="share"></span>Gửi link</button>
       </div>
     </div>
-    <div class="foot">Chi tiêu chung · máy chủ v<span id="ver">1.2</span> · giao diện 06/12-c</div>
+    <div class="foot">Chi tiêu chung · máy chủ v<span id="ver">1.2</span> · giao diện 06/12-d</div>
   </section>
 </main>
 
@@ -970,25 +970,23 @@ async function readReceipt(dataUrl){
 }
 /** Tách số tiền, món, ngày, cửa hàng từ chữ OCR của hóa đơn */
 function parseReceipt(text){
-  const lines = String(text||'').split(/\r?\n/).map(s => s.replace(/\s+/g,' ').trim()).filter(Boolean);
+  const lines = String(text||'').split(/\r?\n/).map(s => s.replace(/\s+/g,' ').trim()).filter(l => l && !/^[_\-=*.~\s]+$/.test(l));
   const NUM = /(\d{1,3}(?:[.,\s]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/g;
-  const toNum = s => { s = s.replace(/\s/g,''); const lc = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','));
+  const toNum = s => { s = String(s).replace(/\s/g,''); const lc = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','));
     if(lc<0) return Number(s); const dec = s.slice(lc+1);
     if(dec.length===3) return Number(s.replace(/[.,]/g,''));
     return Number(s.slice(0,lc).replace(/[.,]/g,'') + '.' + dec); };
-  const nums = l => (l.match(NUM)||[]).map(toNum).filter(n => n>0 && n<1e8);
+  const nums = l => (String(l).match(NUM)||[]).map(toNum).filter(n => n>0 && n<1e8);
   const isDateLike = l => /\b\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}:\d{2}\b/.test(l);
-  const TOT = /(grand\s*total|total|tổng\s*(cộng|tiền|thanh toán)?|tong\s*(cong|tien)|montant|à\s*payer|a\s*payer|amount\s*due|balance\s*due|thành tiền)/i;
-  const NOTTOT = /(sub\s*-?total|sous[\s-]*total|tax|tva|vat|change|monnaie|rendu|cash|espèces|especes|tip|discount|remise|tiền thừa|qty|quantit)/i;
-  let amount = 0;
-  lines.forEach((l, i) => {
-    if(TOT.test(l) && !NOTTOT.test(l)){
-      let ns = nums(l.replace(/\b\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}\b/g,''));
-      if(!ns.length && lines[i+1]) ns = nums(lines[i+1]);
-      if(ns.length) amount = Math.max(amount, ns[ns.length-1]);
-    }
-  });
-  if(!amount){ const all = lines.filter(l => !isDateLike(l) && !/(tel|phone|nif|fax|#|no\.)/i.test(l)).flatMap(nums).filter(n => n>=1); if(all.length) amount = Math.max(...all); }
+  const isPrice = l => /^(?:HTG|USD|G|\$)?\s*\d[\d.,\s]*\s*(?:HTG|USD|G|\$|đ)?$/i.test(l) && /[.,]\d{2}$|\d{3,}$/.test(l.replace(/\s*(HTG|USD|G|\$|đ)$/i,''));
+  const isQty = l => /^\d{1,2}\s*[x×]?$/i.test(l);
+  const hasWord = l => /[a-zA-ZÀ-ỹ]{2,}/.test(l);
+  const TOT = /(grand\s*total|total|tổng\s*(cộng|tiền|thanh toán)?|tong\s*(cong|tien)|montant|à\s*payer|a\s*payer|amount\s*due|balance\s*due|thành tiền|net\s*a\s*payer)/i;
+  const SUB = /(sub\s*-?total|sous[\s-]*total|tạm tính)/i;
+  const MONEYWORD = /(tax|tva|tca|vat|change|monnaie|rendu|cash|espèces|especes|tip|discount|remise|tiền thừa|tien thua|khách đưa|khach dua|tiền mặt|tien mat|carte|card|visa|paid|payé)/i;
+  const SKIP = /(tel|phone|merci|thank|nif|adresse|address|caisse|cashier|facture|invoice|receipt|reçu|qty|qté|item|price|prix|description|article|désignation|ticket|client|served|serveur|table|#)/i;
+
+  // ---- ngày ----
   let date = '';
   for(const l of lines){
     let m = l.match(/\b(\d{4})-(\d{2})-(\d{2})\b/); if(m){ date = `${m[1]}-${m[2]}-${m[3]}`; break; }
@@ -996,30 +994,61 @@ function parseReceipt(text){
     if(m){ let d=+m[1], mo=+m[2], y=+m[3]; if(y<100) y+=2000; if(mo>12 && d<=12){ const t=d; d=mo; mo=t; }
       if(d>=1 && d<=31 && mo>=1 && mo<=12 && y>=2020 && y<=2100){
         date = `${y}-${pad(mo)}-${pad(d)}`;
-        // ngày kiểu Mỹ (tháng/ngày): nếu đảo lại gần hôm nay hơn thì dùng bản đảo
         if(d<=12 && mo!==d){ const alt = `${y}-${pad(d)}-${pad(mo)}`, t = todayStr(), dist = x => Math.abs(new Date(x) - new Date(t));
           if((date > t || dist(alt) < dist(date)) && alt <= t) date = alt; }
         break; } }
   }
   if(date && date > todayStr()) date = '';
-  const store = (lines.find(l => /[a-zA-ZÀ-ỹ]{3,}/.test(l) && !isDateLike(l) && !TOT.test(l) && nums(l).length<=1 && l.length<=40) || '').replace(/[*=_#]+/g,'').trim();
-  const items = [];
+
+  // ---- cửa hàng ----
+  const store = (lines.find(l => hasWord(l) && !isDateLike(l) && !TOT.test(l) && !SKIP.test(l) && nums(l).length<=1 && l.length<=40) || '').replace(/[*=_#]+/g,'').trim();
+
+  // ---- mặt hàng: ghép tên ↔ giá (cùng dòng, dòng kế tiếp, hoặc 2 cột tách rời) ----
+  const items = [], queue = []; let qty = '', inTotals = false;
+  const pushItem = (name, price, q) => {
+    name = name.replace(/^[\d\s.]+(?=[a-zA-ZÀ-ỹ])/, m => { if(!q && /^\d{1,2}\s*$/.test(m)) q = m.trim(); return ''; }).replace(/[*=_#]+/g,'').trim();
+    const qm = name.match(/\s+(\d+)\s*[x×@]\s*[\d.,]+$/) || name.match(/\s+[x×]\s*(\d+)$/);
+    if(qm){ q = qm[1]; name = name.slice(0, qm.index).trim(); }
+    if(name.length>=2 && price>0 && price<1e8) items.push({ name: name + (q && q!=='1' ? ' ×'+q : ''), price });
+  };
   lines.forEach((l, li) => {
-    if((li < 2 && !/[.,]\d{2}\s*$/.test(l) && Math.max(0, ...nums(l)) < 200) || TOT.test(l) || NOTTOT.test(l) || isDateLike(l) || /(tel|phone|merci|thank|nif|adresse|address|caisse|cashier|facture|invoice|receipt|reçu|khách đưa|khach dua|tiền thừa|tien thua|tiền mặt|tien mat)/i.test(l)) return;
-    const m = l.replace(/\s*(?:HTG|USD|\$|đ|vnd|G)\s*$/i,'').match(/^(.*?[a-zA-ZÀ-ỹ]{2,}.*?)\s+(\d[\d.,]*)$/i);
-    if(m && l!==store){
-      let name = m[1].replace(/^[\d\s.x×-]+(?=[a-zA-ZÀ-ỹ])/,'').replace(/[*=_#]+/g,'').trim(), qty = '';
-      const q = name.match(/\s+(\d+)\s*[x×@]\s*[\d.,]+$/) || name.match(/\s+[x×]\s*(\d+)$/);
-      if(q){ qty = ' ×' + q[1]; name = name.slice(0, q.index).trim(); }
-      const price = toNum(m[2]);
-      if(name.length>=2 && price>0 && price<1e8) items.push({ name: name + qty, price });
+    if(inTotals) return;
+    if(li <= 2 && hasWord(l) && /\s\d{1,3}$/.test(l)) return;   // địa chỉ đầu hóa đơn (VD "Delmas 33")
+    if(TOT.test(l) || SUB.test(l)){ inTotals = true; return; }
+    if(l===store || isDateLike(l) || MONEYWORD.test(l) || SKIP.test(l)) return;
+    if(isQty(l)){ qty = l.replace(/\D/g,''); return; }
+    if(hasWord(l)){
+      const m = l.replace(/\s*(?:HTG|USD|\$|đ|vnd)\s*$/i,'').match(/^(.*?[a-zA-ZÀ-ỹ]{2,}.*?)\s+(\d[\d.,]*)$/);
+      if(m && /[.,]\d{2}$|\d{2,}$/.test(m[2])){ pushItem(m[1], toNum(m[2]), qty); qty=''; }
+      else { queue.push({ name: l, q: qty }); qty=''; }
+      return;
     }
+    if(isPrice(l) && queue.length){ const it = queue.shift(); pushItem(it.name, toNum(l), it.q); }
   });
+  const itemsSum = items.reduce((s,i) => s+i.price, 0);
+
+  // ---- tổng tiền ----
+  const allNums = lines.filter(l => !isDateLike(l) && !/(tel|phone|nif|fax|facture|#)/i.test(l)).flatMap(nums).filter(n => n>=1);
+  let amount = 0;
+  // 1) dòng TOTAL có số ngay trên dòng
+  lines.forEach(l => { if(TOT.test(l) && !SUB.test(l) && !MONEYWORD.test(l)){ const ns = nums(l.replace(/\b\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}\b/g,'')); if(ns.length) amount = Math.max(amount, ns[ns.length-1]); } });
+  // 2) dựa vào tổng các món (+ thuế nếu có)
+  if(!amount && itemsSum > 0){
+    const near = (a, b) => Math.abs(a-b) <= Math.max(1, b*0.01);
+    const cands = [...new Set(allNums)].filter(n => n >= itemsSum*0.98).sort((a,b) => a-b);
+    const withTax = cands.find(c => allNums.some(t => t >= itemsSum*0.02 && t < itemsSum*0.5 && near(itemsSum + t, c)));
+    amount = withTax || cands.find(c => near(c, itemsSum)) || cands[0] || itemsSum;
+  }
+  // 3) TOTAL ở 1 dòng, số ở các dòng sau
+  if(!amount){ const i = lines.findIndex(l => TOT.test(l) && !SUB.test(l)); if(i>=0){ for(let k=i+1; k<Math.min(lines.length,i+4); k++){ if(isPrice(lines[k])){ amount = toNum(lines[k]); break; } } } }
+  if(!amount && allNums.length) amount = Math.max(...allNums);
+
   const desc = items.length ? items.slice(0,3).map(i => i.name).join(', ') + (items.length>3 ? '…' : '') : (store || 'Hóa đơn mua hàng');
   const note = [store && items.length ? 'Nơi mua: '+store : '', ...items.slice(0,15).map(i => '• '+i.name+' — '+nf.format(i.price))].filter(Boolean).join('\n');
-  const raw = lines.filter(l => /[a-zA-ZÀ-ỹ]{2,}/.test(l) && !isDateLike(l) && l !== store && !/(tel|phone|merci|thank|nif|caisse|cashier)/i.test(l));
+  const raw = lines.filter(l => hasWord(l) && !isDateLike(l) && l !== store && !/(tel|phone|merci|thank|nif|caisse|cashier)/i.test(l));
   return { amount, date, store, items, raw, desc: desc.slice(0,120), note, category: guessCat(text) };
 }
+
 function guessCat(text){
   const t = norm(text);
   const rules = [
