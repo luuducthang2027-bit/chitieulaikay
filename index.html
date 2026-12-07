@@ -431,7 +431,7 @@
     <input id="fDate" type="date">
     <div class="quick"><button onclick="setDate(0)">Hôm nay</button><button onclick="setDate(-1)">Hôm qua</button><button onclick="setDate(-2)">Hôm kia</button></div>
     <label class="f">Ghi chú <span class="opt">(không bắt buộc)</span></label>
-    <textarea id="fNote" placeholder="Mua ở đâu, gồm những gì…"></textarea>
+    <textarea id="fNote" placeholder="Mua ở đâu, gồm những gì…" oninput="growNote()"></textarea>
     <div id="photoWrap">
       <label class="f">Ảnh hóa đơn <span class="opt">(không bắt buộc)</span></label>
       <div class="photo">
@@ -837,7 +837,7 @@ function openForm(e, camera){
   setType(F.type, true);
   if(F.type==='NOP' && !F.payer) F.payer = '';
   renderPhoto();
-  openM('formM');
+  openM('formM'); growNote();
   if(camera) pickPhoto(true, true);
 }
 function setType(t, keep){
@@ -902,6 +902,7 @@ function renderSplit(){
 function toggleShares(on){ if(on){ const a=amt(), n=F.split.length||1; F.shares={}; F.split.forEach(id => F.shares[id] = Math.round(a/n*100)/100); } else F.shares=null; renderSplit(); }
 function fillRest(){ const a=amt(); const empty = F.split.filter(id => !Number(F.shares[id])); const s = F.split.reduce((x,id)=>x+Number(F.shares[id]||0),0);
   if(!empty.length) return; const each = Math.round((a-s)/empty.length*100)/100; empty.forEach(id => F.shares[id] = each); renderSplit(); }
+function growNote(){ const t=$('fNote'); t.style.height='auto'; t.style.height=Math.min(Math.max(t.scrollHeight+2,110),420)+'px'; }
 function setDate(off){ $('fDate').value = ymd(new Date(Date.now()+off*864e5)); }
 function showSug(){
   const q = norm($('fDesc').value).trim(), box = $('sug');
@@ -955,7 +956,7 @@ async function readReceipt(dataUrl){
       : p.raw.slice(0,12).map(l => '• ' + l).join('\n');
     const total = p.amount ? '\nTổng: ' + nf.format(p.amount) + ' ' + (D.settings.currency||'') : '';
     const old = $('fNote').value.replace(/🧾 Hóa đơn[\s\S]*$/,'').trim();
-    $('fNote').value = (old ? old + '\n\n' : '') + head + '\n' + body + total;
+    $('fNote').value = (old ? old + '\n\n' : '') + head + '\n' + body + total; growNote();
     if(p.category) F.cat = p.category;
     if(!F.id && F.payer!==QUY) F.payer = me() || F.payer;
     renderFormPicks();
