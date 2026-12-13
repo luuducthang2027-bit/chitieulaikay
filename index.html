@@ -128,6 +128,7 @@
   .av.sm{width:22px;height:22px;font-size:11px}
 
   .search{position:relative;margin-bottom:10px}
+  .xbar{gap:8px;margin:2px 0 10px}.xbar .btn{flex:1}
   .search svg.i{position:absolute;left:13px;top:50%;transform:translateY(-50%);color:var(--mute)}
   .search input{padding-left:40px;height:48px;border-radius:14px}
   .chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin:0 -12px 6px;padding-left:12px;padding-right:12px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
@@ -332,6 +333,7 @@
     <div class="search"><span data-ic="search"></span><input id="q" type="search" enterkeyhint="search" placeholder="Tìm nội dung, ghi chú…" oninput="renderList()" autocomplete="off"></div>
     <div class="chips" id="fCat"></div>
     <div class="chips" id="fMem"></div>
+    <div class="row xbar"><button class="btn ghost sm" onclick="exportExcel('month')"><span data-ic="download"></span>Excel tháng này</button><button class="btn ghost sm" onclick="exportExcel('all')"><span data-ic="download"></span>Excel tất cả</button></div>
     <div id="listBody"></div>
   </section>
 
@@ -380,12 +382,12 @@
     <div class="card">
       <div class="ch"><h3><span data-ic="tool"></span>Tiện ích</h3></div>
       <div class="row" style="flex-wrap:wrap">
-        <button class="btn ghost sm" onclick="exportExcel()"><span data-ic="download"></span>Xuất Excel</button>
+        <button class="btn ghost sm" onclick="exportExcel('all')"><span data-ic="download"></span>Xuất Excel</button>
         <button class="btn ghost sm" onclick="openLog()"><span data-ic="clock"></span>Nhật ký</button>
         <button class="btn ghost sm" onclick="shareApp()"><span data-ic="share"></span>Gửi link</button>
       </div>
     </div>
-    <div class="foot">Chi tiêu chung · máy chủ v<span id="ver">1.2</span> · giao diện 06/12-e</div>
+    <div class="foot">Chi tiêu chung · máy chủ v<span id="ver">1.2</span> · giao diện 13/12-a</div>
   </section>
 </main>
 
@@ -1352,22 +1354,42 @@ async function changePw(){
   try{ const r = await run('changePassword', o, n); AUTH.token = r.token; store('ctc_auth', JSON.stringify(AUTH)); ['pwOld','pwNew','pwNew2'].forEach(id => $(id).value=''); toast('Đã đổi mật khẩu'); }
   catch(e){ toast('Lỗi: '+errMsg(e)); }
 }
-async function exportExcel(){
+async function exportExcel(scope){
   try{
+    toast('Đang tạo file Excel…');
     if(!window.XLSX) await new Promise((res, rej) => { const s=document.createElement('script'); s.src=SHEETJS; s.onload=res; s.onerror=rej; document.head.appendChild(s); });
-    const cur = D.settings.currency||'';
-    const rows = D.expenses.slice().reverse().map(e => { const s = sharesOf(e);
-      const o = { 'Ngày':e.date, 'Loại': { CHUYEN:'Trả nợ', NOP:'Nộp quỹ' }[e.type]||'Chi',
-        'Nội dung': e.type==='CHUYEN' ? mem(e.payer).name+' trả '+mem(e.split[0]).name : e.type==='NOP' ? mem(e.payer).name+' nộp quỹ' : e.desc,
-        'Nhóm chi': e.category, ['Số tiền ('+cur+')']: e.amount, 'Người trả / nộp': mem(e.payer).name, 'Chia cho': e.type==='CHI'?e.split.map(id=>mem(id).name).join(', '):'', 'Ghi chú': e.note, 'Ghi bởi': e.user };
-      D.members.forEach(m => o['Phần '+m.name] = s[m.id] ? Math.round(s[m.id]*100)/100 : ''); return o; });
+    const cur = D.settings.currency||'', r2 = n => Math.round((n||0)*100)/100;
+    const all = scope==='month' ? monthExp(MONTH) : D.expenses.slice();
+    const list = all.slice().sort((a,b) => a.date<b.date ? -1 : a.date>b.date ? 1 : 0);
+    if(!list.length) return toast('Không có khoản nào để xuất');
+    const dmy = d => d ? d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4) : '';
+    const typeName = e => ({ CHUYEN:'Trả nợ', NOP:'Nộp quỹ' })[e.type] || 'Chi';
+    const what = e => e.type==='CHUYEN' ? mem(e.payer).name+' trả '+mem(e.split[0]).name : e.type==='NOP' ? mem(e.payer).name+' nộp quỹ' : e.desc;
+    const cols = (ws, w) => { ws['!cols'] = w.map(x => ({ wch:x })); return ws; };
+    // 1) Chi tiết: ai chi gì ngày nào
+    const rows = list.map((e, k) => { const s = sharesOf(e);
+      const o = { 'STT':k+1, 'Ngày':dmy(e.date), 'Người chi / nộp':mem(e.payer).name, 'Loại':typeName(e), 'Mua gì / nội dung':what(e), 'Nhóm chi':e.type==='CHI'?e.category:'',
+        ['Số tiền ('+cur+')']:e.amount, 'Chia cho':e.type==='CHI'?e.split.map(id=>mem(id).name).join(', '):'', 'Chi tiết món / ghi chú':e.note||'', 'Ghi bởi':e.user||'' };
+      D.members.forEach(m => o['Phần '+m.name] = s[m.id] ? r2(s[m.id]) : ''); return o; });
+    const totalRow = { 'STT':'', 'Ngày':'', 'Người chi / nộp':'', 'Loại':'', 'Mua gì / nội dung':'TỔNG CHI', 'Nhóm chi':'', ['Số tiền ('+cur+')']:r2(list.filter(e=>e.type==='CHI').reduce((t,e)=>t+e.amount,0)) };
+    rows.push(totalRow);
+    // 2) Theo ngày × người: mỗi người chi bao nhiêu mỗi ngày
+    const chi = list.filter(e => e.type==='CHI'), payers = [...D.members, { id:'QUY', name:'Quỹ chung' }].filter(m => chi.some(e => e.payer===m.id));
+    const days = [...new Set(chi.map(e => e.date))];
+    const byDay = days.map(d => { const o = { 'Ngày':dmy(d) }; let t = 0;
+      payers.forEach(m => { const v = chi.filter(e => e.date===d && e.payer===m.id).reduce((a,e)=>a+e.amount,0); o[m.name] = v ? r2(v) : ''; t += v; });
+      o['Tổng ngày'] = r2(t); o['Mua gì'] = chi.filter(e => e.date===d).map(e => mem(e.payer).name+': '+e.desc).join(' | '); return o; });
+    const tot = { 'Ngày':'TỔNG' }; payers.forEach(m => tot[m.name] = r2(chi.filter(e => e.payer===m.id).reduce((a,e)=>a+e.amount,0))); tot['Tổng ngày'] = r2(chi.reduce((a,e)=>a+e.amount,0)); byDay.push(tot);
+    // 3) Công nợ (toàn bộ)
     const B = balances();
-    const summary = D.members.map(m => ({ 'Thành viên':m.name, 'Tự trả':Math.round(B.paid[m.id]*100)/100, 'Nộp quỹ':Math.round((B.dep[m.id]||0)*100)/100, 'Phần chịu':Math.round(B.owe[m.id]*100)/100, 'Số dư (+ còn dư / − phải trả)':Math.round(B.b[m.id]*100)/100 }));
-    summary.push({ 'Thành viên':'QUỸ CHUNG CÒN', 'Tự trả':'', 'Nộp quỹ':'', 'Phần chịu':'', 'Số dư (+ còn dư / − phải trả)':Math.round(B.fund*100)/100 });
+    const summary = D.members.map(m => ({ 'Thành viên':m.name, 'Tự trả':r2(B.paid[m.id]), 'Nộp quỹ':r2(B.dep[m.id]), 'Phần chịu':r2(B.owe[m.id]), 'Số dư (+ còn dư / − phải trả)':r2(B.b[m.id]) }));
+    summary.push({ 'Thành viên':'QUỸ CHUNG CÒN', 'Số dư (+ còn dư / − phải trả)':r2(B.fund) });
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'So chi');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summary), 'Cong no');
-    XLSX.writeFile(wb, 'Chi_tieu_chung_'+todayStr()+'.xlsx'); toast('Đã xuất '+rows.length+' khoản');
+    XLSX.utils.book_append_sheet(wb, cols(XLSX.utils.json_to_sheet(rows), [5,11,16,9,34,12,13,24,50,10, ...D.members.map(()=>12)]), 'Chi tiet');
+    XLSX.utils.book_append_sheet(wb, cols(XLSX.utils.json_to_sheet(byDay), [11, ...payers.map(()=>13), 13, 70]), 'Theo ngay - nguoi');
+    XLSX.utils.book_append_sheet(wb, cols(XLSX.utils.json_to_sheet(summary), [16,13,13,13,28]), 'Cong no');
+    const tag = scope==='month' ? 'thang_'+MONTH.slice(5,7)+'-'+MONTH.slice(0,4) : 'tat_ca_'+todayStr();
+    XLSX.writeFile(wb, 'Chi_tieu_chung_'+tag+'.xlsx'); toast('Đã xuất '+list.length+' khoản');
   }catch(e){ toast('Lỗi xuất Excel: '+errMsg(e)); }
 }
 async function openLog(){
