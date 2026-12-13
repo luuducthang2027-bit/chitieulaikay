@@ -341,6 +341,17 @@
     .card{box-shadow:none;break-inside:avoid} .rep-head{-webkit-print-color-adjust:exact;print-color-adjust:exact}
     table.rt,table.rt *{-webkit-print-color-adjust:exact;print-color-adjust:exact} .tw{overflow:visible;border:0} table.rt{min-width:0;font-size:11px}
   }
+  .ms .msbar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--soft,#fff4ec);border-radius:12px;padding:8px;margin-bottom:10px;text-align:center}
+  .ms .mbtn{width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:20px;font-weight:700;color:var(--pri-d)}
+  .msr{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;align-items:start;padding:12px;border:1px solid var(--line);border-radius:14px;margin-top:8px;border-left:5px solid #d6d3d1}
+  .msr .tx{min-width:0}.msr .nm{font-weight:800}.msr .sub{font-size:12.5px;color:var(--mute);margin-top:2px}
+  .msr .mp{font-size:12px;color:#57534e;margin-top:3px}.msr .mp .lnk{font-size:12px}
+  .msr .msa{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}.msr .msa .btn{flex:1;min-width:140px}
+  .msr.bad{border-left-color:#dc2626;background:#fffbeb}.msr.wait{border-left-color:#f59e0b}.msr.ok{border-left-color:#15803d;background:#f0fdf4}.msr.ok2{border-left-color:#22c55e}
+  .stb{display:inline-block;border-radius:20px;padding:3px 10px;font-size:12px;font-weight:800;white-space:nowrap}
+  .stb.bad{background:#dc2626;color:#fff}.stb.wait{background:#fef3c7;color:#92400e}.stb.ok{background:#15803d;color:#fff}.stb.ok2{background:#dcfce7;color:#166534}.stb.nil{background:#f5f5f4;color:#78716c}
+  .msr .okb:not(.ghost){background:#15803d}
+  .msplan{margin-top:10px;font-size:12.5px;background:#fffbeb;border:1px dashed #f59e0b;border-radius:10px;padding:8px 10px;line-height:1.7}
 </style>
 </head>
 <body>
@@ -451,7 +462,7 @@
         <button class="btn ghost sm" onclick="shareApp()"><span data-ic="share"></span>Gửi link</button>
       </div>
     </div>
-    <div class="foot">Chi tiêu chung · máy chủ v<span id="ver">1.2</span> · giao diện 13/12-c</div>
+    <div class="foot">Chi tiêu chung · máy chủ v<span id="ver">1.2</span> · giao diện 13/12-d</div>
   </section>
 </main>
 
@@ -713,6 +724,86 @@ function monthSpend(m){ return monthExp(m).filter(e => e.type==='CHI'); }
 function sum(arr){ return arr.reduce((s,e)=>s+e.amount,0); }
 function hasFund(){ return D.expenses.some(e => e.type==='NOP' || e.payer===QUY); }
 
+/* ================== TẤT TOÁN THEO THÁNG ================== */
+let DM = null;   // tháng đang tất toán
+const KY_RE = /Kỳ\s*(\d{1,2})\/(\d{4})/i;
+function kyOf(e){ if(!e || e.type!=='CHUYEN') return ''; const m = String(e.note||'').match(KY_RE); return m ? m[2]+'-'+pad(+m[1]) : ''; }
+function doneNames(e){ return [...String(e.note||'').matchAll(/✔\s*Hoàn tất:\s*([^\n|(]+)/g)].map(m => m[1].trim()); }
+function kyLabel(M){ return M.slice(5,7)+'/'+M.slice(0,4); }
+function monthSettle(M){
+  const base = D.expenses.filter(e => !kyOf(e) && e.date.slice(0,7)===M);
+  const pays = D.expenses.filter(e => kyOf(e)===M).sort((a,b) => a.date<b.date ? -1 : 1);
+  const B = balances(base);
+  const ids = D.members.filter(m => m.active || Math.abs(B.b[m.id]||0)>0.009 || pays.some(p => p.payer===m.id || p.split[0]===m.id)).map(m => m.id);
+  const rows = ids.map(id => {
+    const own = Math.round((B.b[id]||0)*100)/100;
+    const out = pays.filter(p => p.payer===id), inn = pays.filter(p => p.split[0]===id);
+    const paid = out.reduce((s,p)=>s+p.amount,0), got = inn.reduce((s,p)=>s+p.amount,0);
+    const rem = Math.round((own + paid - got)*100)/100;
+    return { id, own, paid, got, rem, out, inn, done: pays.some(p => doneNames(p).includes(mem(id).name)) };
+  });
+  const plan = settlements(Object.fromEntries(rows.filter(r => !r.done).map(r => [r.id, r.rem])));
+  return { M, rows, pays, plan, hasData: base.length>0 || pays.length>0 };
+}
+function msCard(){
+  if(!DM) DM = addMonth(todayStr().slice(0,7), -1);
+  const S = monthSettle(DM), adm = isAdmin();
+  const need = S.rows.filter(r => r.own < -0.009), doneN = S.rows.filter(r => r.done || (Math.abs(r.rem)<0.01 && Math.abs(r.own)>0.009)).length;
+  const debt = S.rows.filter(r => !r.done && r.rem < -0.009).reduce((s,r)=>s-r.rem,0);
+  const line = p => `<div class="mp">${dmy(p.date)} · ${esc(mem(p.payer).name)} ➜ ${esc(mem(p.split[0]).name)} <b class="num">${money(p.amount,true)}</b>${adm?` <button class="lnk" data-edit="${esc(p.id)}">sửa</button>`:''}</div>`;
+  const row = r => {
+    const st = r.done ? ['ok','✔ Hoàn tất'] : Math.abs(r.rem)<0.01 ? (Math.abs(r.own)>0.009 ? ['ok2','Đã đủ'] : ['nil','Không phát sinh']) : r.rem<0 ? ['bad','Còn nợ '+money(-r.rem,true)] : ['wait','Chờ nhận '+money(r.rem,true)];
+    const sub = r.own < -0.009 ? `Tháng ${kyLabel(DM)} phải trả <b class="num">${money(-r.own,true)}</b> · đã trả <b class="num">${money(r.paid,true)}</b>`
+      : r.own > 0.009 ? `Tháng ${kyLabel(DM)} được nhận <b class="num">${money(r.own,true)}</b> · đã nhận <b class="num">${money(r.got,true)}</b>`
+      : (r.paid||r.got) ? `Đã trả ${money(r.paid,true)} · đã nhận ${money(r.got,true)}` : 'Không nợ, không dư';
+    const acts = adm && !(st[0]==='nil' && !r.out.length && !r.inn.length) ? `<div class="msa">
+      ${r.rem < -0.009 && !r.done ? `<button class="btn sm" data-pay="${esc(r.id)}"><span data-ic="plus"></span>Nhập tiền trả</button>` : ''}
+      ${r.done ? `<button class="btn sm ghost" data-undo="${esc(r.id)}">Bỏ xác nhận</button>` : (r.out.length || r.inn.length) ? `<button class="btn sm ${Math.abs(r.rem)<0.01?'':'ghost'} okb" data-done="${esc(r.id)}">✔ Xác nhận hoàn tất</button>` : ''}
+    </div>` : '';
+    return `<div class="msr ${st[0]}">${av(r.id)}<div class="tx"><div class="nm">${esc(mem(r.id).name)}</div><div class="sub">${sub}</div>${[...r.out, ...r.inn.filter(p => !r.out.includes(p))].map(line).join('')}</div>
+      <div class="ms-st"><span class="stb ${st[0]}">${st[1]}</span></div>${acts}</div>`;
+  };
+  return `<div class="card ms"><div class="ch"><h3>📅 Tất toán theo tháng</h3>${adm?'<span class="hint" style="margin:0">Admin ghi tiền trả</span>':''}</div>
+    <div class="msbar"><button class="mbtn" data-ms="-1">‹</button><div><b>Tháng ${kyLabel(DM)}</b><div class="hint" style="margin:0">${S.hasData ? doneN+'/'+(S.rows.filter(r=>Math.abs(r.own)>0.009).length)+' người đã xong' + (debt>0.009 ? ' · còn thu <b class="num" style="color:var(--red)">'+money(debt)+'</b>' : '') : 'không có khoản nào'}</div></div><button class="mbtn" data-ms="1">›</button></div>
+    ${S.hasData ? S.rows.map(row).join('') : '<p class="hint">Tháng này không có khoản chi nào.</p>'}
+    ${S.plan.length && S.hasData ? `<div class="msplan"><b>Gợi ý trả còn lại:</b> ${S.plan.map(s => `${esc(mem(s.from).name)} ➜ ${esc(mem(s.to).name)} <b class="num">${money(s.amount,true)}</b>`).join(' · ')}</div>` : ''}
+    <p class="hint" style="margin-top:8px">Chỉ tính các khoản trong tháng ${kyLabel(DM)}. Tiền trả cho tháng này dù trả vào ngày nào (vd tháng sau) vẫn được tính vào tháng ${kyLabel(DM)}. ${adm?'Bấm <b>Nhập tiền trả</b> để ghi số tiền người đó đưa, rồi <b>Xác nhận hoàn tất</b> khi đã đóng đủ.':'Admin sẽ ghi khi bạn trả tiền.'}</p>
+  </div>`;
+}
+function bindMs(box){
+  box.querySelectorAll('[data-ms]').forEach(b => b.onclick = () => { DM = addMonth(DM, +b.dataset.ms); renderDebt(); });
+  box.querySelectorAll('[data-pay]').forEach(b => b.onclick = () => {
+    const id = b.dataset.pay, S = monthSettle(DM), r = S.rows.find(x => x.id===id);
+    const p = S.plan.find(s => s.from===id), to = p ? p.to : (S.rows.filter(x => x.id!==id).sort((a,b) => b.rem-a.rem)[0]||{}).id || '';
+    openForm({ type:'CHUYEN', payer:id, split: to ? [to] : [], amount: p ? p.amount : -r.rem, note:'Kỳ '+kyLabel(DM), date: todayStr() });
+  });
+  box.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { const e = D.expenses.find(x => x.id===b.dataset.edit); if(e) openForm(e); });
+  box.querySelectorAll('[data-done]').forEach(b => b.onclick = () => markDone(b.dataset.done, true, b));
+  box.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => markDone(b.dataset.undo, false, b));
+}
+async function markDone(id, on, btn){
+  const S = monthSettle(DM), r = S.rows.find(x => x.id===id), name = mem(id).name;
+  if(on){
+    const p = [...r.out, ...r.inn].sort((a,b) => a.date<b.date ? 1 : -1)[0];
+    if(!p) return toast('Hãy nhập tiền trả trước');
+    if(Math.abs(r.rem) >= 0.01 && !confirm(`${name} ${r.rem<0?'còn thiếu '+money(-r.rem):'còn chờ nhận '+money(r.rem)} cho tháng ${kyLabel(DM)}.\nVẫn xác nhận đã hoàn tất?`)) return;
+    if(Math.abs(r.rem) < 0.01 && !confirm(`Xác nhận ${name} đã hoàn tất tháng ${kyLabel(DM)}?`)) return;
+    await saveNote(p, (p.note||'').replace(/\s+$/,'') + '\n✔ Hoàn tất: ' + name + ' (' + todayStr().slice(8,10)+'/'+todayStr().slice(5,7) + ')', btn);
+  } else {
+    if(!confirm(`Bỏ xác nhận hoàn tất của ${name} tháng ${kyLabel(DM)}?`)) return;
+    const ps = S.pays.filter(p => doneNames(p).includes(name));
+    for(const p of ps) await saveNote(p, String(p.note||'').split('\n').filter(l => !(/✔\s*Hoàn tất:/.test(l) && l.includes(name))).join('\n'), btn);
+  }
+}
+async function saveNote(p, note, btn){
+  if(btn) btn.disabled = true; setSync('busy');
+  try{
+    const saved = await run('saveExpense', { id:p.id, type:p.type, date:p.date, desc:p.desc, category:p.category, amount:p.amount, payer:p.payer, split:p.split, shares:null, note, image:null, removeImage:false });
+    const i = D.expenses.findIndex(x => x.id===saved.id); if(i>=0) D.expenses[i] = saved;
+    cache(); setSync(''); toast('Đã cập nhật'); renderDebt();
+  }catch(e){ toast('Lỗi: '+errMsg(e)); setSync('err'); if(btn) btn.disabled = false; }
+}
+
 /* ================== BÁO CÁO ================== */
 let REP = null;
 const SHEETJS_STYLE = 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
@@ -728,7 +819,7 @@ function repPreset(k){
 function repSet(){ const f = $('rFrom').value, t = $('rTo').value; if(!f || !t) return; REP = f<=t ? { from:f, to:t, k:'' } : { from:t, to:f, k:'' }; renderReport(); }
 function dmy(d){ return d ? d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4) : ''; }
 function repData(){
-  const list = D.expenses.filter(e => e.date >= REP.from && e.date <= REP.to)
+  const list = D.expenses.filter(e => { const k = kyOf(e); return k ? k >= REP.from.slice(0,7) && k <= REP.to.slice(0,7) : e.date >= REP.from && e.date <= REP.to; })
     .sort((a,b) => a.date<b.date ? -1 : a.date>b.date ? 1 : String(a.created||'').localeCompare(String(b.created||'')));
   const chi = list.filter(e => e.type==='CHI');
   const B = balances(list);
@@ -1352,7 +1443,7 @@ function renderDebt(){
   const B = balances(), st = settlements(B.b);
   const rows = D.members.filter(m => m.active || Math.abs(B.b[m.id])>0.009).sort((x,y) => B.b[y.id]-B.b[x.id]);
   const fundSpent = sum(D.expenses.filter(e => e.type==='CHI' && e.payer===QUY)), fundIn = sum(D.expenses.filter(e => e.type==='NOP'));
-  box.innerHTML = `
+  box.innerHTML = msCard() + `
     <div class="card"><div class="ch"><h3>${ic('bank')}Quỹ chung</h3>${isAdmin()?`<button class="lnk" id="addNop">+ Ghi nộp quỹ</button>`:''}</div>
       <div class="fund"><span class="fi">🏦</span><div style="flex:1;min-width:0"><div class="hint" style="margin:0">Số tiền quỹ còn</div><div class="fv num" style="color:${B.fund<0?'var(--red)':'var(--blue)'}">${money(B.fund)}</div></div>
       <div style="text-align:right;font-size:12.5px;color:var(--mute)">Tổng nộp <b class="num" style="color:var(--ink)">${money(fundIn,true)}</b><br>Đã chi từ quỹ <b class="num" style="color:var(--ink)">${money(fundSpent,true)}</b></div></div>
@@ -1372,6 +1463,7 @@ function renderDebt(){
         <div class="v num ${v>0.009?'pos':v<-0.009?'neg':'zero'}">${v>0.009?'+':''}${money(v,true)}<small>${v>0.009?'còn dư':v<-0.009?'phải trả':'cân bằng'}</small></div></div>`; }).join('')}
     </div>
     <p class="hint" style="padding:0 4px">Cách tính: tiền tự trả + tiền nộp quỹ được cộng; phần mình được chia của mỗi khoản bị trừ. Số dương = còn dư (trong quỹ hoặc mọi người nợ mình), số âm = cần trả thêm.</p>`;
+  bindMs(box); box.querySelectorAll('[data-ic]').forEach(e => e.innerHTML = ic(e.dataset.ic));
   if($('addNop')) $('addNop').onclick = () => openForm({ type:'NOP', payer:'', split:[QUY] });
   box.querySelectorAll('.settle .btn').forEach(btn => btn.onclick = () => {
     const s = st[+btn.dataset.i];
