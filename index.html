@@ -309,6 +309,7 @@
     <div class="logo">🍲</div>
     <div class="brand"><h1 id="gName">Nhóm nhà Dumez</h1><p id="gSub">Sổ ăn uống &amp; đồ dùng chung</p></div>
     <button class="hbtn" id="meBtn" onclick="go('v-set')" title="Tài khoản &amp; nhóm"></button>
+    <button class="hbtn" onclick="exportExcel('month')" title="Xuất Excel tháng đang xem" aria-label="Xuất Excel"><span data-ic="download"></span><span class="t">Excel</span></button>
     <button class="hbtn" onclick="reload(true)" title="Làm mới" aria-label="Làm mới"><span class="sync" id="sync"></span></button>
     <button class="hbtn" onclick="if(confirm('Đăng xuất khỏi tài khoản?'))logout()" title="Đăng xuất" aria-label="Đăng xuất"><span data-ic="logout"></span></button>
   </div>
@@ -387,7 +388,7 @@
         <button class="btn ghost sm" onclick="shareApp()"><span data-ic="share"></span>Gửi link</button>
       </div>
     </div>
-    <div class="foot">Chi tiêu chung · máy chủ v<span id="ver">1.2</span> · giao diện 13/12-a</div>
+    <div class="foot">Chi tiêu chung · máy chủ v<span id="ver">1.2</span> · giao diện 13/12-b</div>
   </section>
 </main>
 
